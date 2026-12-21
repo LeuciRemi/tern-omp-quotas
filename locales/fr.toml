@@ -5,7 +5,6 @@ refresh = "Quotas : actualiser"
 refreshing = "Actualisation en cours…"
 
 [segment]
-saved = "+{count}"
 unknown = "Quotas ?"
 provider = "{label} {percent}"
 

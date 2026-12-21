@@ -426,9 +426,6 @@ local function summary(p: Provider, windows: { Window }): string?
 		table.insert(parts, pct(w.used))
 	end
 	local text = t("segment.provider", { label = p.label, percent = table.concat(parts, " · ") })
-	if p.saved > 0 then
-		text ..= " " .. t("segment.saved", { count = p.saved })
-	end
 	if #p.flags > 0 then
 		text ..= " ⚠"
 	end
