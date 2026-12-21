@@ -205,6 +205,16 @@ local function reset_text(ms: number?): string
 	return t("reset.at", { rel = span(secs), when = when })
 end
 
+-- A day of the year in the locale's own order: "3 Jan", "03/01".
+local function day_text(at: number): string
+	return t("date.day", {
+		d = tostring(tonumber(os.date("%d", at))),
+		dd = os.date("%d", at),
+		mm = os.date("%m", at),
+		month = t("month." .. os.date("%m", at)),
+	})
+end
+
 -- A UTC date and time as unix seconds. Tern's `os.time` reads its fields as
 -- local time, so this counts the days itself (years starting in March); month 0
 -- is the previous December.
@@ -383,7 +393,8 @@ local function parse(stdout: string): { Provider }?
 			local generated, fetched = tonumber(data.generatedAt), tonumber(report.fetchedAt)
 			local age = if generated and fetched then (generated - fetched) // 1000 else 0
 			if age > STALE_WARN_SECS then
-				local since = os.date("%d/%m %H:%M", os.time() - age)
+				local at = os.time() - age
+				local since = day_text(at) .. " " .. os.date("%H:%M", at)
 				table.insert(p.flags, { text = t("flag.old", { date = since }), tone = "warn" })
 			end
 			add_saved(p, report)
@@ -395,7 +406,7 @@ local function parse(stdout: string): { Provider }?
 			local expired = string.find(cause, "expired", 1, true) or string.find(cause, "refresh", 1, true)
 			local text = t(if expired then "flag.expired" else "flag.disabled")
 			if tonumber(c.disabledAtMs) then
-				text ..= " " .. t("flag.since", { date = os.date("%d/%m", (c.disabledAtMs :: number) // 1000) })
+				text ..= " " .. t("flag.since", { date = day_text((c.disabledAtMs :: number) // 1000) })
 			end
 			table.insert(find(list, c.provider).flags, { text = text, tone = "error" })
 		end
@@ -641,7 +652,7 @@ local function card(d: HostData, host: HostRef, hidden: { [string]: boolean }): 
 		if p.saved > 0 then
 			local text = t(if p.saved == 1 then "saved.one" else "saved.other", { count = p.saved })
 			if p.saved_expires then
-				local date = os.date("%d/%m", p.saved_expires) :: string
+				local date = day_text(p.saved_expires :: number)
 				text ..= " · " .. t(if p.saved == 1 then "saved.expires_one" else "saved.expires_other", { date = date })
 			end
 			add("s", { text = "↺ " .. text, tone = "accent" })

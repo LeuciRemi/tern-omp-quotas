@@ -79,6 +79,9 @@ failed = "omp usage a échoué (code {code})."
 failed_why = "omp usage a échoué (code {code}) : {why}"
 missing = "omp introuvable : {why}"
 
+[date]
+day = "{dd}/{mm}"
+
 [weekday]
 "0" = "dim."
 "1" = "lun."
