@@ -1,45 +1,103 @@
 # omp quotas for Tern
 
-A [Tern](https://stencil.so/tern) plugin that shows your coding agent usage limits in the widget bar, as reported by [omp](https://omp.sh) (`omp usage`): Claude, Codex, GitHub Copilot and any other provider omp tracks.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Made for Tern](https://img.shields.io/badge/made%20for-Tern-8a63d2.svg)](https://stencil.so/tern)
 
-<img src="docs/card.png" alt="The quotas card: tabs over the providers, then one colored section per provider with its plan, its saved resets and each usage window with its meter and reset time" width="340">
+See how much of your coding agent limits is left, without leaving the terminal. This [Tern](https://stencil.so/tern) plugin puts the usage [omp](https://omp.sh) reports for Claude, Codex, GitHub Copilot and [other providers](#supported-providers) in the widget bar, with the details one hover away.
 
-- **Bar widget**: the share used of each window you chose, per provider (`Claude 23 % · 5 % · Copilot 21 %`). It takes Tern's warning tone from 75 % used, or earlier when a window runs ahead of its pace, and its error tone from 90 %. It shows `⚠` after a provider with an account problem, and fades when its numbers are more than 15 minutes old.
-- **Card**: hover or click the widget for tabs (All, then one per provider, the last ones under More when they don't fit) over one section per provider, in its color, with its plan. Each window shows its share used with a meter and when it resets. When a window is used faster than its time runs out, a pace line says how fast and when it would run dry (`1.4× pace · empty in ~3 d 20 h`). The footer says when the numbers were read, in the warning tone once they are stale.
-- **Saved resets**: resets omp reports as banked (Codex's saved resets, Claude's Fable reset) are counted under their provider with the date the first one expires.
-- **Eyes**: the eye on a provider's heading hides it from the bar; the eye on a window hides only that window (for example Claude's Fable weekly window). Hidden providers and windows stay in the card. The choice is kept per machine.
-- **Account problems**: expired or disabled accounts, accounts without usage data and reached limits are listed under their provider. So are numbers omp could not refresh for more than 15 minutes: it keeps serving a provider's last report when the provider stops answering.
-- **Remote hosts**: usage is read on the host of the session you are looking at, so an SSH-attached host shows its own omp accounts.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img src="docs/screenshot-light.png" width="720" alt="A Tern window. At the bottom right, the widget bar reads: Claude 34%, 58%, 12%, Copilot 21%, Codex 8%, 46%. Above it, the open card has tabs for each provider, then one section per provider with its plan and each usage window with its meter and reset time.">
+</picture>
 
-The plugin is read-only: it only runs `omp usage --json --redact`, which hides account emails and ids.
+<sub>Screenshots use sample data.</sub>
 
-## Requirements
+## Features
 
-- Tern with plugin support (developed and tested with Tern 1.0.1).
-- omp on every machine whose usage you want to see, logged in to your providers. The plugin looks for `omp` on the `PATH`, then in `~/.local/bin`, `~/.bun/bin`, `~/.local/share/tern/omp/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
+- **At a glance**: the share used of each usage window, per provider, always visible in the bar.
+- **Pace warnings**: when a window is being used up faster than its time runs out, the card says how fast and when it would run dry (`1.5× pace · empty in ~1 d 23 h`).
+- **Saved resets**: resets you have banked (Codex's saved resets, Claude's Fable reset), with the date the first one expires.
+- **Account problems**: expired or disabled accounts, reached limits, and numbers omp could not refresh.
+- **Your choice of windows**: hide a provider or a single window from the bar; the card keeps showing it.
+- **Remote hosts**: usage is read on the host of the session you are looking at, so an SSH-attached host shows its own accounts.
+- **English and French**, following Tern's language.
 
 ## Install
 
-Run this in a Tern pane:
+You need:
 
-```sh
-tern plugin install github.com/LeuciRemi/tern-omp-quotas
-```
+- Tern with plugin support (developed and tested with Tern 1.0.1);
+- omp, logged in to your providers, on every machine whose usage you want to see.
 
-Then add the **omp quotas** widget to the bar: command palette › **Edit widgets…**. The widget places itself at the right end of the bar.
+1. In a Tern pane, run:
 
-For a remote host attached to your Tern window, also install the plugin in a pane on that host: its host half runs `omp` there.
+   ```sh
+   tern plugin install github.com/LeuciRemi/tern-omp-quotas
+   ```
 
-## Use
+2. Open the command palette, choose **Edit widgets…** and add **omp quotas** to the bar. It places itself at the right end.
 
-- The usage refreshes every 5 minutes, when you switch to a session on another host, with the card's **Refresh** button and with **Quotas: refresh** in the command palette.
-- Click an eye in the card to hide or show a provider or a window in the bar.
+For a remote host attached to your Tern window, also run the install command in a pane on that host: the plugin runs `omp` there.
+
+To update, run the install command again with `--force`. To uninstall, run `tern plugin remove quotas`.
+
+## Usage
+
+### The bar
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bar-dark.png">
+  <img src="docs/bar-light.png" width="360" alt="The bar widget in four states, top to bottom: normal in grey, a window at 78% in amber, a window at 94% in red, and an account problem marked with a warning sign after Codex.">
+</picture>
+
+From top to bottom:
+
+1. **Normal**: every window shown is below 75% and on pace.
+2. **Warning**: a window is at 75% or more, or running ahead of its pace.
+3. **Error**: a window is at 90% or more.
+4. **`⚠` after a provider**: it has a problem, explained in the card.
+
+The widget fades when its numbers are more than 15 minutes old.
+
+### The card
+
+Hover or click the widget to open the card.
+
+- The **tabs** show all providers or just one. Those that don't fit are under **More**.
+- The **eye** next to a provider or a window shows or hides it in the bar. The choice is kept per machine.
+- **Refresh** reads the usage again. The plugin also does so every 5 minutes, and **Quotas: refresh** in the command palette does the same.
+
+## Supported providers
+
+Any provider `omp usage` reports is shown. These have their own name and color:
+
+> Claude, Copilot, Codex, OpenAI, Gemini, Antigravity, Cursor, Grok, Kimi, MiniMax, Qwen, Z.ai, OpenCode Go, Muse, Devin, Factory, Synthetic
+
+These have their own name, in a neutral color:
+
+> omp pass, Kimi Global, Google AI Ultra, Kiro, ClinePass, Command Code, Charm Hyper, Umans, Venice, Ollama
+
+Any other provider appears under its omp id.
+
+## Privacy
+
+The plugin is read-only. The only command it runs is `omp usage --json --redact`, which masks account emails and ids. It makes no network request itself and sends your usage nowhere; omp queries the providers.
+
+## Troubleshooting
+
+| The widget or card says | What to do |
+| --- | --- |
+| Nothing: the widget is missing | Check that it is in the bar (**Edit widgets…**), that `omp usage` prints something in a pane, and that not every window is hidden. |
+| `Quotas unavailable on <host>` | Install the plugin on that host, then refresh. |
+| `omp not found` | Install omp on that host. The plugin looks on the `PATH`, then in `~/.local/bin`, `~/.bun/bin`, `~/.local/share/tern/omp/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. |
+| `Account expired (token)` | Log in to that provider again in omp. |
+| `Not refreshed since …` | The provider stopped answering; omp keeps serving its last report. |
+
+`tern plugin list` shows whether the plugin loaded and any error.
 
 ## Customize
 
-Provider names and colors cover Claude, Copilot, Codex, OpenAI, Gemini, Antigravity, Cursor, Grok, Kimi, MiniMax, Qwen, Z.ai, OpenCode Go, Muse, Devin, Factory and Synthetic. The omp pass, Kimi Global, Google AI Ultra, Kiro, ClinePass, Command Code, Charm Hyper, Umans, Venice and Ollama show under their name in a neutral color, and any other provider under its omp id.
-
-Colors and the card layout live in `quotas.css`. Each card row has a `data-id`: `eye:<provider>` for a provider heading, then `<provider>:w<n>` for a window, `:r<n>` its reset, `:p<n>` its pace, `:s<n>` its saved resets, `:a<n>` an account and `:f<n>` a warning; the tabs row is `tabs`. For example, to give a provider another color:
+Colors and the card layout live in [`quotas.css`](quotas.css). For example, to give a provider another color:
 
 ```css
 .wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:opencode-go'], [data-id^='opencode-go:']) {
@@ -47,9 +105,48 @@ Colors and the card layout live in `quotas.css`. Each card row has a `data-id`: 
 }
 ```
 
-## Languages
+<details>
+<summary>Row ids to target</summary>
 
-The plugin follows Tern's language: English and French (`locales/`).
+Each card row has a `data-id`:
+
+| `data-id` | Row |
+| --- | --- |
+| `tabs` | the tabs |
+| `eye:<provider>` | a provider's heading |
+| `<provider>:w<n>` | a window |
+| `<provider>:r<n>` | its reset |
+| `<provider>:p<n>` | its pace |
+| `<provider>:s<n>` | saved resets |
+| `<provider>:a<n>` | an account |
+| `<provider>:f<n>` | a problem |
+| `refresh` | the footer |
+
+</details>
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome in the [issues](https://github.com/LeuciRemi/tern-omp-quotas/issues). For a wrong or missing number, attach the output of `omp usage --json --redact`, after checking that it holds nothing you want to keep private.
+
+To work on the plugin, link a clone instead of installing a copy:
+
+```sh
+git clone https://github.com/LeuciRemi/tern-omp-quotas
+tern plugin link ./tern-omp-quotas
+tern plugin types ./tern-omp-quotas  # optional: types for luau-lsp
+```
+
+Tern watches a linked plugin and reloads it when a file changes. If the plugin is already installed, run `tern plugin remove quotas` before linking.
+
+| File | Role |
+| --- | --- |
+| [`host.luau`](host.luau) | Runs `omp usage` on the session's host |
+| [`window.luau`](window.luau) | Reads the report, renders the bar widget and the card |
+| [`quotas.css`](quotas.css) | Provider colors and card layout |
+| [`locales/`](locales) | Texts, one file per language |
+
+- **Add a provider**: add its omp id and name to `PROVIDERS` in `window.luau`, and its color to `quotas.css`.
+- **Add a language**: copy `locales/en.toml` to `locales/<language>.toml` and translate the values.
 
 ## License
 
