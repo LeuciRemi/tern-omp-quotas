@@ -8,7 +8,7 @@ A [Tern](https://stencil.so/tern) plugin that shows your coding agent usage limi
 - **Card**: hover or click the widget for tabs (All, then one per provider, the last ones under More when they don't fit) over one section per provider, in its color, with its plan. Each window shows its share used with a meter and when it resets. When a window is used faster than its time runs out, a pace line says how fast and when it would run dry (`1.4× pace · empty in ~3 d 20 h`). The footer says when the numbers were read, in the warning tone once they are stale.
 - **Saved resets**: resets omp reports as banked (Codex's saved resets, Claude's Fable reset) are counted under their provider with the date the first one expires.
 - **Eyes**: the eye on a provider's heading hides it from the bar; the eye on a window hides only that window (for example Claude's Fable weekly window). Hidden providers and windows stay in the card. The choice is kept per machine.
-- **Account problems**: expired or disabled accounts, accounts without usage data and reached limits are listed under their provider.
+- **Account problems**: expired or disabled accounts, accounts without usage data and reached limits are listed under their provider. So are numbers omp could not refresh for more than 15 minutes: it keeps serving a provider's last report when the provider stops answering.
 - **Remote hosts**: usage is read on the host of the session you are looking at, so an SSH-attached host shows its own omp accounts.
 
 The plugin is read-only: it only runs `omp usage --json --redact`, which hides account emails and ids.
@@ -37,7 +37,7 @@ For a remote host attached to your Tern window, also install the plugin in a pan
 
 ## Customize
 
-Provider names and colors cover the providers omp reports today (Claude, Copilot, Codex, OpenAI, Gemini, Antigravity, Cursor, Grok, Kimi, MiniMax, Qwen, Z.ai, OpenCode Go, Muse, Devin, Factory, Synthetic); any other one shows under its omp id, in a neutral color.
+Provider names and colors cover Claude, Copilot, Codex, OpenAI, Gemini, Antigravity, Cursor, Grok, Kimi, MiniMax, Qwen, Z.ai, OpenCode Go, Muse, Devin, Factory and Synthetic. The omp pass, Kimi Global, Google AI Ultra, Kiro, ClinePass, Command Code, Charm Hyper, Umans, Venice and Ollama show under their name in a neutral color, and any other provider under its omp id.
 
 Colors and the card layout live in `quotas.css`. Each card row has a `data-id`: `eye:<provider>` for a provider heading, then `<provider>:w<n>` for a window, `:r<n>` its reset, `:p<n>` its pace, `:s<n>` its saved resets, `:a<n>` an account and `:f<n>` a warning; the tabs row is `tabs`. For example, to give a provider another color:
 

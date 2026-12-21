@@ -26,7 +26,8 @@ local WARN, BAD = 0.75, 0.90
 local MAX_ROWS = 32
 -- Pace is noise until this share of the window has elapsed.
 local MIN_ELAPSED = 0.05
--- Numbers older than this read as stale: the bar greys, the card says how old.
+-- Numbers older than this read as stale: the bar greys, the card says how old;
+-- for one provider's numbers alone, a warning under it says so.
 local STALE_WARN_SECS = 15 * 60
 -- A tabs row holds 6 buttons: "All" and 5 providers, or 4 and "More".
 local MAX_TABS = 6
@@ -42,7 +43,9 @@ local PROVIDERS: { { id: string, label: string } } = {
 	{ id = "google-antigravity", label = "Antigravity" },
 	{ id = "cursor", label = "Cursor" },
 	{ id = "xai", label = "Grok" },
+	{ id = "xai-oauth", label = "Grok" },
 	{ id = "kimi-code", label = "Kimi" },
+	{ id = "kimi-code-global", label = "Kimi Global" },
 	{ id = "minimax-code", label = "MiniMax" },
 	{ id = "alibaba-token-plan", label = "Qwen" },
 	{ id = "zai", label = "Z.ai" },
@@ -52,6 +55,16 @@ local PROVIDERS: { { id: string, label: string } } = {
 	{ id = "devin", label = "Devin" },
 	{ id = "factory-droid", label = "Factory" },
 	{ id = "synthetic", label = "Synthetic" },
+	{ id = "stencil", label = "omp pass" },
+	{ id = "google-ai-ultra", label = "Google AI Ultra" },
+	{ id = "kiro", label = "Kiro" },
+	{ id = "cline-pass", label = "ClinePass" },
+	{ id = "commandcode", label = "Command Code" },
+	{ id = "charm-hyper", label = "Charm Hyper" },
+	{ id = "umans", label = "Umans" },
+	{ id = "venice", label = "Venice" },
+	{ id = "ollama", label = "Ollama" },
+	{ id = "ollama-cloud", label = "Ollama Cloud" },
 }
 local LABELS: { [string]: string } = {}
 local RANK: { [string]: number } = {}
@@ -64,11 +77,9 @@ type Window = {
 	label: string,
 	id: string,
 	used: number,
-	unit: string,
 	amount: string?,
 	resets: number?, -- ms
 	duration: number?, -- ms
-	status: string,
 }
 type Account = { name: string, plan: string?, windows: { Window } }
 type Flag = { text: string, tone: string }
@@ -77,8 +88,8 @@ type Provider = {
 	label: string,
 	accounts: { Account },
 	flags: { Flag },
-	top: Window?, -- most-used window across the provider's accounts
-	saved: number, -- saved resets ready to spend, across its accounts
+	metered: boolean, -- whether any of its accounts has a window
+	saved: number, -- saved resets not spent yet, across its accounts
 	saved_expires: number?, -- when the first of them expires (unix secs)
 }
 
@@ -194,17 +205,28 @@ local function reset_text(ms: number?): string
 	return t("reset.at", { rel = span(secs), when = when })
 end
 
+-- A UTC date and time as unix seconds. Tern's `os.time` reads its fields as
+-- local time, so this counts the days itself (years starting in March); month 0
+-- is the previous December.
+local function utc_time(y: number, mo: number, d: number, h: number, mi: number, s: number): number
+	if mo <= 2 then
+		y -= 1
+		mo += 12
+	end
+	local days = 365 * y + y // 4 - y // 100 + y // 400 + (153 * (mo - 3) + 2) // 5 + d - 719469
+	return days * 86400 + h * 3600 + mi * 60 + s
+end
+
 -- The window's length in seconds: omp's `durationMs`, else for a monthly
--- window the calendar month before its reset.
+-- window the calendar month (UTC) before its reset.
 local function length_of(w: Window): number?
 	if w.duration then
 		return w.duration // 1000
 	end
 	if w.id == "monthly" and w.resets then
 		local at = w.resets // 1000
-		local d = os.date("*t", at) :: any
-		d.month -= 1
-		return at - os.time(d)
+		local d = os.date("!*t", at) :: any
+		return at - utc_time(d.year, d.month - 1, d.day, d.hour, d.min, d.sec)
 	end
 	return nil
 end
@@ -240,11 +262,15 @@ local function iso_time(s: any): number?
 	if y == nil then
 		return nil
 	end
-	local fields = { year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = tonumber(sec) }
-	-- os.time reads the fields as local time: shift by this zone's offset.
-	local now = os.time()
-	return os.time(fields :: any) + (now - os.time(os.date("!*t", now) :: any))
+	local function n(digits: any): number
+		return tonumber(digits) :: number
+	end
+	return utc_time(n(y), n(mo), n(d), n(h), n(mi), n(sec))
 end
+
+-- The credit statuses omp's `availableCount` counts: a reset that can't be
+-- spent right now ("unavailable", "paused") is still in the bank.
+local BANKED: { [string]: boolean } = { available = true, unavailable = true, paused = true }
 
 -- Adds the saved resets of `report` (`resetCredits`: Codex's banked resets,
 -- Claude's Fable reset) to `p`: how many, and when the first one expires.
@@ -253,19 +279,9 @@ local function add_saved(p: Provider, report: any)
 	if type(rc) ~= "table" then
 		return
 	end
-	local credits = if type(rc.credits) == "table" then rc.credits else {}
-	local count = tonumber(rc.availableCount)
-	if count == nil then
-		count = 0
-		for _, c in credits do
-			if type(c) == "table" and c.status == "available" then
-				count += 1
-			end
-		end
-	end
-	p.saved += count :: number
-	for _, c in credits do
-		if type(c) == "table" and c.status == "available" and c.usable ~= false then
+	p.saved += tonumber(rc.availableCount) or 0
+	for _, c in (if type(rc.credits) == "table" then rc.credits else {}) do
+		if type(c) == "table" and BANKED[c.status] then
 			local at = iso_time(c.expiresAt)
 			if at and (p.saved_expires == nil or at < (p.saved_expires :: number)) then
 				p.saved_expires = at
@@ -298,7 +314,7 @@ local function find(list: { Provider }, id: string): Provider
 			return p
 		end
 	end
-	local p: Provider = { id = id, label = label_of(id), accounts = {}, flags = {}, top = nil, saved = 0, saved_expires = nil }
+	local p: Provider = { id = id, label = label_of(id), accounts = {}, flags = {}, metered = false, saved = 0, saved_expires = nil }
 	table.insert(list, p)
 	return p
 end
@@ -327,11 +343,9 @@ local function windows_of(report: any): { Window }
 					label = if type(limit.label) == "string" then limit.label else "?",
 					id = if type(window.id) == "string" then window.id else "",
 					used = fraction,
-					unit = unit,
 					amount = detail,
 					resets = tonumber(window.resetsAt),
 					duration = tonumber(window.durationMs),
-					status = if type(limit.status) == "string" then limit.status else "",
 				})
 			end
 		end
@@ -360,13 +374,17 @@ local function parse(stdout: string): { Provider }?
 				windows = windows_of(report),
 			}
 			table.insert(p.accounts, account)
-			for _, w in account.windows do
-				if p.top == nil or w.used > (p.top :: Window).used then
-					p.top = w
-				end
-			end
+			p.metered = p.metered or #account.windows > 0
 			if meta.limitReached == true then
 				table.insert(p.flags, { text = t("flag.limit"), tone = "error" })
+			end
+			-- When a provider stops answering, omp keeps serving its last good
+			-- report, for up to a day.
+			local generated, fetched = tonumber(data.generatedAt), tonumber(report.fetchedAt)
+			local age = if generated and fetched then (generated - fetched) // 1000 else 0
+			if age > STALE_WARN_SECS then
+				local since = os.date("%d/%m %H:%M", os.time() - age)
+				table.insert(p.flags, { text = t("flag.old", { date = since }), tone = "warn" })
 			end
 			add_saved(p, report)
 		end
@@ -416,9 +434,17 @@ local function shown_windows(p: Provider, hidden: { [string]: boolean }): { Wind
 	return out
 end
 
--- "Claude 21 % · 5 %": the share used of each window shown, nil with none.
-local function summary(p: Provider, windows: { Window }): string?
+-- "Claude 21 % · 5 %": the share used of each window shown. With none, nil, or
+-- "Claude ⚠" when an account of a provider not hidden has stopped working.
+local function summary(p: Provider, windows: { Window }, hidden: { [string]: boolean }): string?
 	if #windows == 0 then
+		if not hidden[p.id] then
+			for _, f in p.flags do
+				if f.tone == "error" then
+					return p.label .. " ⚠"
+				end
+			end
+		end
 		return nil
 	end
 	local parts: { string } = {}
@@ -450,7 +476,11 @@ local function receive(d: HostData, answer: any, err: any)
 	elseif answer.timed_out then
 		d.problem = t("problem.timeout")
 	elseif answer.status ~= 0 then
-		d.problem = t("problem.failed", { code = tonumber(answer.status) or -1 })
+		local code = tonumber(answer.status) or -1
+		-- A host half before 0.3.1 sends no reason.
+		d.problem = if type(answer.why) == "string"
+			then t("problem.failed_why", { code = code, why = answer.why })
+			else t("problem.failed", { code = code })
 	else
 		local list = if type(answer.stdout) == "string" then parse(answer.stdout) else nil
 		if list then
@@ -577,7 +607,7 @@ end
 -- The card of host data `d`: tabs over the providers, one section per
 -- provider shown (heading with the plan and the eye, its saved resets, then
 -- per window its share used, its reset and its pace when it runs ahead), then
--- a footer with the freshness and the refresh button.
+-- a footer with the freshness and the refresh button, always kept.
 local function card(d: HostData, host: HostRef, hidden: { [string]: boolean }): { WidgetCardRow }
 	local rows: { WidgetCardRow } = {}
 	if host.kind ~= "local" then
@@ -590,7 +620,7 @@ local function card(d: HostData, host: HostRef, hidden: { [string]: boolean }): 
 	for _, p in providers do
 		local shown = not hidden[p.id]
 		local plan = if #p.accounts > 0 then p.accounts[1].plan else nil
-		local label = if p.top then plan else t("card.nodata")
+		local label = if p.metered then plan else t("card.nodata")
 		if not shown then
 			label = if label then label .. " · " .. t("card.hidden") else t("card.hidden")
 		end
@@ -624,11 +654,18 @@ local function card(d: HostData, host: HostRef, hidden: { [string]: boolean }): 
 			if #a.windows == 0 then
 				add("r", { text = t("card.no_window"), tone = "muted" })
 			end
+			local named: { [string]: number } = {}
+			for _, w in a.windows do
+				local name = window_name(w)
+				named[name] = (named[name] or 0) + 1
+			end
 			for _, w in a.windows do
 				local key = window_key(p, w)
+				local name = window_name(w)
 				-- The eye is pressed while the window shows in the bar.
 				add("w", {
-					label = window_name(w),
+					-- Windows of one length (Copilot's monthly ones) go by omp's label.
+					label = if named[name] > 1 then w.label else name,
 					text = t("card.used", { percent = pct(w.used) }),
 					tone = tone_of(w.used),
 					meter = w.used,
@@ -650,9 +687,10 @@ local function card(d: HostData, host: HostRef, hidden: { [string]: boolean }): 
 			add("f", { text = "⚠ " .. f.text, tone = f.tone })
 		end
 	end
+	local foot: { WidgetCardRow } = {}
 	if d.problem then
-		table.insert(rows, { heading = true, text = t("card.last_refresh") })
-		table.insert(rows, { label = t("card.error"), text = d.problem, tone = "error" })
+		table.insert(foot, { heading = true, text = t("card.last_refresh") })
+		table.insert(foot, { label = t("card.error"), text = d.problem, tone = "error" })
 	end
 	local footer = t("card.next")
 	local old = stale(d)
@@ -661,14 +699,15 @@ local function card(d: HostData, host: HostRef, hidden: { [string]: boolean }): 
 	elseif d.fetched and not d.problem then
 		footer = t("card.updated", { time = os.date("%H:%M", d.fetched) }) .. " · " .. footer
 	end
-	table.insert(rows, {
+	table.insert(foot, {
 		heading = d.problem == nil,
 		id = "refresh",
 		text = footer,
 		tone = if old then "warn" else nil,
 		actions = { { id = "refresh", label = t("card.refresh") } },
 	})
-	if #rows > MAX_ROWS then
+	local room = MAX_ROWS - #foot
+	if #rows > room then
 		-- Pace is the first detail to give up: a card keeps only 32 rows.
 		local kept: { WidgetCardRow } = {}
 		for _, row in rows do
@@ -678,6 +717,14 @@ local function card(d: HostData, host: HostRef, hidden: { [string]: boolean }): 
 		end
 		rows = kept
 	end
+	if #rows > room then
+		local cut = #rows - room + 1
+		for _ = 1, cut do
+			table.remove(rows)
+		end
+		table.insert(rows, { text = t("card.cut", { count = cut }), tone = "muted" })
+	end
+	table.move(foot, 1, #foot, #rows + 1, rows)
 	return rows
 end
 
@@ -717,7 +764,7 @@ local function widget_spec(): WidgetSpec
 			local tone: string? = nil
 			for _, p in d.providers do
 				local windows = shown_windows(p, hidden)
-				local text = summary(p, windows)
+				local text = summary(p, windows, hidden)
 				if text then
 					table.insert(parts, text)
 				end

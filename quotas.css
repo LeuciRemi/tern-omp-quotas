@@ -44,7 +44,7 @@
 .wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:cursor'], [data-id^='cursor:']) {
 	--q: #f54e00;
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:xai'], [data-id^='xai:']) {
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:xai'], [data-id^='xai:'], [data-id='eye:xai-oauth'], [data-id^='xai-oauth:']) {
 	--q: #8b8b94;
 }
 .wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:kimi-code'], [data-id^='kimi-code:']) {
@@ -84,6 +84,17 @@
 /* Tabs over the providers: a little air before the first section. */
 .wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='tabs'] {
 	margin-bottom: 4px;
+}
+/* Six tabs must fit the card's width: tight padding, then the longest label is cut. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='tabs'] > .wgc-plugin-tabs.seg.mode-seg {
+	grid-auto-columns: minmax(0, auto);
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='tabs'] > .wgc-plugin-tabs.seg.mode-seg > button {
+	display: block;
+	padding: 0 5px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* Heading: the provider's name in its color, its plan as a pill; no gap breaks the rail under it. */
