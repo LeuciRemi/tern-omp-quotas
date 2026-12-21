@@ -1,0 +1,78 @@
+[command]
+refresh = "Quotas: refresh"
+
+[toast]
+refreshing = "Refreshing…"
+
+[segment]
+unknown = "Quotas ?"
+provider = "{label} {percent}"
+
+[widget]
+unavailable = "Quotas unavailable on {host}"
+name = "omp quotas"
+description = "Claude, Copilot and Codex usage, from omp usage"
+
+[card]
+unavailable = "Quotas unavailable on {host}"
+unavailable_hint = "Quotas are read on this machine. Install the quotas plugin there, then refresh."
+host = "Host: {host}"
+used = "{percent} used"
+amount = "{used} / {limit} {unit}"
+nodata = "no data"
+no_window = "no window"
+updated = "Updated {time}"
+last_refresh = "Last refresh"
+error = "Error"
+next = "next in 5 min"
+refresh = "Refresh"
+account = "account {n}"
+hidden = "hidden"
+
+[reset]
+date = "{wd} {day} {time}"
+unknown = "reset unknown"
+done = "reset done"
+at = "resets in {rel} · {when}"
+
+[span]
+min = "{count} min"
+hm = "{h} h {m}"
+dh = "{d} d {h} h"
+
+[pace]
+empty = "{pace}× pace · empty in ~{span}"
+lasts = "{pace}× pace · lasts past reset"
+
+[wname]
+"5h" = "5-hour window"
+"7d" = "Weekly window"
+"1w" = "Weekly window"
+monthly = "Monthly window"
+qualified = "{name} · {q}"
+
+[unit]
+credits = "credits"
+
+[flag]
+limit = "Limit reached"
+disabled = "Account disabled"
+expired = "Account expired (token)"
+since = "since {date}"
+nousage = "Usage unavailable"
+nousage_code = "Usage unavailable (HTTP {code})"
+
+[problem]
+format = "omp usage did not return the expected JSON."
+timeout = "omp usage took longer than 30 s."
+failed = "omp usage failed (code {code})."
+missing = "omp not found: {why}"
+
+[weekday]
+"0" = "Sun"
+"1" = "Mon"
+"2" = "Tue"
+"3" = "Wed"
+"4" = "Thu"
+"5" = "Fri"
+"6" = "Sat"

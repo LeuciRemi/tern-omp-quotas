@@ -1,0 +1,10 @@
+schema = 1
+id = "quotas"
+name = "Quotas"
+version = "0.2.0"
+description = "Coding agent usage limits from `omp usage` (Claude, Codex, Copilot…): a bar widget with a per-provider hover card."
+icon = "gauge"
+host = "host.luau"
+window = "window.luau"
+default_locale = "en"
+styles = ["quotas.css"]

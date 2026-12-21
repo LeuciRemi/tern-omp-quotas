@@ -1,0 +1,111 @@
+/* Push the quotas widget, and the widgets placed after it, to the right end of the bar. */
+#widgetbar .wg[data-widget='quotas/quotas'] {
+	margin-left: auto;
+}
+
+/* The card: a bit wider than Tern's default so a window name and what is left share one line. */
+.wgc[data-widget='quotas/quotas'] {
+	width: 340px;
+}
+
+/* Each provider's color, on its heading (`eye:<id>`) and on its rows (`<id>:<kind><n>`). */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row {
+	--q: var(--t3);
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='eye:anthropic'],
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='anthropic:'] {
+	--q: #d97757;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='eye:openai-codex'],
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='openai-codex:'] {
+	--q: #7c83f7;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='eye:github-copilot'],
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='github-copilot:'] {
+	--q: #2fb39a;
+}
+
+/* A rail in the provider's color down the left of its section. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='eye:'],
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':'] {
+	border-left: 2px solid var(--q);
+	padding-left: 8px;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='refresh'] {
+	border-left: none;
+	padding-left: 0;
+}
+
+/* Heading: the provider's name in its color, its plan as a pill; no gap breaks the rail under it. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='eye:'] {
+	margin-bottom: 0;
+	padding-bottom: 4px;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='eye:'] > .wgc-plugin-v {
+	color: var(--q);
+	font-weight: 600;
+	font-size: 12.5px;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='eye:'] > .wgc-plugin-meta {
+	color: var(--q);
+	border: 1px solid var(--q);
+	border-radius: 999px;
+	padding: 0 7px;
+	font-size: 10.5px;
+	font-weight: 600;
+}
+/* An eye button reads dimmed while its provider or window is hidden from the bar. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='eye:'] button:not([aria-pressed='true']),
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] button:not([aria-pressed='true']) {
+	opacity: 0.35;
+}
+
+/* Window: its name on the left, what is left on the right, a thin meter in the provider's color. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] > .wgc-k {
+	color: var(--t1);
+	font-weight: 500;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] > .wgc-v {
+	margin-left: auto;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] {
+	padding-bottom: 1px;
+	margin-bottom: 0;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] > .wgc-meter {
+	height: 3px;
+	margin-top: 2px;
+	margin-bottom: 0;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w']:not([data-tone]) .wgc-fill {
+	background: var(--q);
+}
+
+/* Reset, pace and account details: indented, smaller, in tighter rows. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':r'],
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':p'],
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':a'] {
+	min-height: 0;
+	height: auto;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':r'] > .wgc-v,
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':p'] > .wgc-v,
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':a'] > .wgc-v {
+	padding-left: 12px;
+	font-size: 11px;
+	line-height: 17px;
+	min-height: 0;
+	height: auto;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':p'][data-tone='muted'] > .wgc-v {
+	color: var(--t3);
+}
+
+/* Footer: quiet freshness line and the refresh button. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='refresh'] > .wgc-plugin-v {
+	font-size: 11px;
+	color: var(--t3);
+}

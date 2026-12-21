@@ -1,0 +1,78 @@
+[command]
+refresh = "Quotas : actualiser"
+
+[toast]
+refreshing = "Actualisation en cours…"
+
+[segment]
+unknown = "Quotas ?"
+provider = "{label} {percent}"
+
+[widget]
+unavailable = "Quotas indisponibles sur {host}"
+name = "Quotas omp"
+description = "Usage de Claude, Copilot et Codex, d'après omp usage"
+
+[card]
+unavailable = "Quotas indisponibles sur {host}"
+unavailable_hint = "Les quotas sont lus sur cette machine. Installez-y le plugin quotas, puis actualisez."
+host = "Hôte : {host}"
+used = "{percent} utilisé"
+amount = "{used} / {limit} {unit}"
+nodata = "aucune donnée"
+no_window = "aucune fenêtre"
+updated = "Mis à jour à {time}"
+last_refresh = "Dernière actualisation"
+error = "Erreur"
+next = "suivante dans 5 min"
+refresh = "Actualiser"
+account = "compte {n}"
+hidden = "masqué"
+
+[reset]
+date = "{wd} {day} {time}"
+unknown = "reset inconnu"
+done = "réinitialisé"
+at = "réinit. dans {rel} · {when}"
+
+[span]
+min = "{count} min"
+hm = "{h} h {m}"
+dh = "{d} j {h} h"
+
+[pace]
+empty = "rythme {pace}× · épuisé dans ~{span}"
+lasts = "rythme {pace}× · tient jusqu’à la réinit."
+
+[wname]
+"5h" = "Fenêtre 5 h"
+"7d" = "Fenêtre hebdo"
+"1w" = "Fenêtre hebdo"
+monthly = "Fenêtre mensuelle"
+qualified = "{name} · {q}"
+
+[unit]
+credits = "crédits"
+
+[flag]
+limit = "Limite atteinte"
+disabled = "Compte désactivé"
+expired = "Compte expiré (jeton)"
+since = "depuis le {date}"
+nousage = "Usage indisponible"
+nousage_code = "Usage indisponible (HTTP {code})"
+
+[problem]
+format = "omp usage n'a pas renvoyé le JSON attendu."
+timeout = "omp usage a dépassé 30 s."
+failed = "omp usage a échoué (code {code})."
+missing = "omp introuvable : {why}"
+
+[weekday]
+"0" = "dim."
+"1" = "lun."
+"2" = "mar."
+"3" = "mer."
+"4" = "jeu."
+"5" = "ven."
+"6" = "sam."

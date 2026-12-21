@@ -1,0 +1,657 @@
+--!strict
+-- quotas, window half: the "Quotas omp" widget. It asks the host half of the
+-- CURRENT host (`cx.hosts:send`, the same path for the local machine and a
+-- remote one) to run `omp usage --json --redact`, every 5 minutes, on a host
+-- switch and on demand, then shows per provider the share used of each window
+-- the bar shows (tone: warn from 75 %, error from 90 %). The hover card has
+-- one section per provider, tinted by quotas.css through the row ids
+-- (`<provider>:w<n>` window, `:r<n>` reset, `:p<n>` pace, `:a<n>` account,
+-- `:f<n>` flag): its plan as a pill, every window with its share used, a
+-- meter, its reset time and its pace (usage against elapsed time, and whether
+-- the window runs out before it resets), disabled and expired accounts
+-- flagged, and an eye button per provider and per window that hides or shows it in
+-- the bar (it stays in the card; the choice persists in `tern.kv` "hidden").
+-- Read-only: nothing is written to omp.
+
+local t = tern.i18n.t
+local POLL_MS = 5 * 60 * 1000
+-- A host half has this long to answer before the host counts as unavailable.
+local ASK_TIMEOUT_MS = 45 * 1000
+-- Switching back to a host re-polls it when its data is older than this.
+local STALE_SECS = 60
+-- A host half may not be ready right after a (re)load: retry a few times soon.
+local RETRIES, RETRY_MS = 3, 10 * 1000
+local WARN, BAD = 0.75, 0.90
+-- A card keeps its first 32 rows; pace rows go first when there are more.
+local MAX_ROWS = 32
+-- Pace is noise until this share of the window has elapsed.
+local MIN_ELAPSED = 0.05
+
+local LABELS: { [string]: string } = {
+	["anthropic"] = "Claude",
+	["github-copilot"] = "Copilot",
+	["openai-codex"] = "Codex",
+}
+-- Claude, Copilot, Codex first, then any other provider omp reports.
+local ORDER = { "anthropic", "github-copilot", "openai-codex" }
+
+type Window = {
+	label: string,
+	id: string,
+	used: number,
+	unit: string,
+	amount: string?,
+	resets: number?, -- ms
+	duration: number?, -- ms
+	status: string,
+}
+type Account = { name: string, plan: string?, windows: { Window } }
+type Flag = { text: string, tone: string }
+type Provider = {
+	id: string,
+	label: string,
+	accounts: { Account },
+	flags: { Flag },
+	top: Window?, -- most-used window across the provider's accounts
+}
+
+-- What one host answered. `unavailable` means no quotas host half answered
+-- there (plugin not installed, host gone): no stale data is kept then.
+type HostData = {
+	providers: { Provider },
+	fetched: number?,
+	problem: string?,
+	unavailable: boolean,
+	loading: boolean,
+	retries: number, -- quick retries left after an unanswered request
+}
+type HostRef = { id: number, name: string, kind: string }
+
+-- Per host id; and the host the window shows now.
+local data: { [number]: HostData } = {}
+local current: HostRef? = nil
+local tick: TimerHandle? = nil
+
+-- Card rows of eye buttons are `EYE .. <provider id>`.
+local EYE = "eye:"
+-- The hide key of each window row the card last showed, by row id; a window's
+-- eye button reports only its row.
+local window_rows: { [string]: string } = {}
+
+-- What is hidden from the bar, as a set: provider ids, and window keys
+-- (`window_key`); stored as a list in `tern.kv`.
+local function hidden_set(): { [string]: boolean }
+	local set: { [string]: boolean } = {}
+	local stored = tern.kv.get("hidden")
+	if type(stored) == "table" then
+		for _, id in stored do
+			if type(id) == "string" then
+				set[id] = true
+			end
+		end
+	end
+	return set
+end
+
+local function toggle_hidden(id: string)
+	local set = hidden_set()
+	set[id] = if set[id] then nil else true
+	local list: { string } = {}
+	for k in set do
+		table.insert(list, k)
+	end
+	table.sort(list)
+	tern.kv.set("hidden", if #list > 0 then list else nil)
+end
+
+-- A window's hide key, the same for every account of the provider and across
+-- refreshes: "anthropic/7d/Claude 7 Day (Fable)". Never a provider id (has "/").
+local function window_key(p: Provider, w: Window): string
+	return p.id .. "/" .. w.id .. "/" .. w.label
+end
+
+local function data_for(id: number): HostData
+	local d = data[id]
+	if d == nil then
+		d = { providers = {}, fetched = nil, problem = nil, unavailable = false, loading = false, retries = RETRIES }
+		data[id] = d
+	end
+	return d
+end
+
+local function label_of(id: string): string
+	return LABELS[id] or id
+end
+
+local function tone_of(fraction: number): string?
+	if fraction >= BAD then
+		return "error"
+	elseif fraction >= WARN then
+		return "warn"
+	end
+	return nil
+end
+
+local function pct(fraction: number): string
+	return tern.i18n.number(fraction, { percent = true, decimals = 0 })
+end
+
+-- A duration ahead: "12 min", "4 h 33", "3 d 20 h". `tern.i18n.ago` only
+-- describes the past, so the future gets its own keys.
+local function span(secs: number): string
+	if secs < 3600 then
+		return t("span.min", { count = math.max(1, secs // 60) })
+	elseif secs < 86400 then
+		return t("span.hm", { h = secs // 3600, m = string.format("%02d", (secs % 3600) // 60) })
+	end
+	return t("span.dh", { d = secs // 86400, h = (secs % 86400) // 3600 })
+end
+
+-- "resets in 4 h 33 · 22:32", "resets in 6 d 10 h · Mon 28 05:00".
+local function reset_text(ms: number?): string
+	if ms == nil then
+		return t("reset.unknown")
+	end
+	local at = ms // 1000
+	local secs = at - os.time()
+	if secs <= 0 then
+		return t("reset.done")
+	end
+	local when = os.date("%H:%M", at) :: string
+	if secs >= 86400 then
+		when = t("reset.date", { wd = t("weekday." .. os.date("%w", at)), day = os.date("%d", at), time = when })
+	end
+	return t("reset.at", { rel = span(secs), when = when })
+end
+
+-- The window's length in seconds: omp's `durationMs`, else for a monthly
+-- window the calendar month before its reset.
+local function length_of(w: Window): number?
+	if w.duration then
+		return w.duration // 1000
+	end
+	if w.id == "monthly" and w.resets then
+		local at = w.resets // 1000
+		local d = os.date("*t", at) :: any
+		d.month -= 1
+		return at - os.time(d)
+	end
+	return nil
+end
+
+-- "1.4× pace · empty in ~3 d 20 h" (warn) or "0.2× pace · lasts past reset":
+-- usage against the elapsed share of the window. Nil when it means nothing
+-- (unknown length or reset, window spent or barely started).
+local function pace_of(w: Window): (string?, string?)
+	local length = length_of(w)
+	if length == nil or w.resets == nil or w.used <= 0 or w.used >= 1 then
+		return nil, nil
+	end
+	local left = (w.resets :: number) // 1000 - os.time()
+	local elapsed = length - left
+	if left <= 0 or elapsed < length * MIN_ELAPSED then
+		return nil, nil
+	end
+	local pace = w.used * length / elapsed
+	local rate = tern.i18n.number(pace, { decimals = 1 })
+	local empty = (1 - w.used) * elapsed / w.used
+	if empty < left then
+		return t("pace.empty", { pace = rate, span = span(empty) }), "warn"
+	end
+	return t("pace.lasts", { pace = rate }), "muted"
+end
+
+-- "Weekly window", "Weekly window · Fable" for a limit labelled "… (Fable)".
+local function window_name(w: Window): string
+	local name = t("wname." .. w.id, { default = w.label })
+	local qualifier = string.match(w.label, "%((.-)%)")
+	if qualifier then
+		name = t("wname.qualified", { name = name, q = qualifier })
+	end
+	return name
+end
+
+-- "plus" -> "Plus"; omp reports plans in their provider's case.
+local function plan_label(plan: string?): string?
+	if plan == nil or plan == "" then
+		return nil
+	end
+	return string.upper(string.sub(plan, 1, 1)) .. string.sub(plan, 2)
+end
+
+local function find(list: { Provider }, id: string): Provider
+	for _, p in list do
+		if p.id == id then
+			return p
+		end
+	end
+	local p: Provider = { id = id, label = label_of(id), accounts = {}, flags = {}, top = nil }
+	table.insert(list, p)
+	return p
+end
+
+local function windows_of(report: any): { Window }
+	local out: { Window } = {}
+	for _, limit in (if type(report.limits) == "table" then report.limits else {}) do
+		local amount = limit.amount
+		if type(amount) == "table" then
+			local fraction = tonumber(amount.usedFraction)
+			if fraction == nil and tonumber(amount.used) and tonumber(amount.limit) and (amount.limit :: number) > 0 then
+				fraction = (amount.used :: number) / (amount.limit :: number)
+			end
+			if fraction then
+				local unit = if type(amount.unit) == "string" then amount.unit else ""
+				local detail: string? = nil
+				if unit ~= "percent" and tonumber(amount.used) and tonumber(amount.limit) then
+					detail = t("card.amount", {
+						used = tern.i18n.number(amount.used :: number, { decimals = 0 }),
+						limit = tern.i18n.number(amount.limit :: number, { decimals = 0 }),
+						unit = t("unit." .. unit, { default = unit }),
+					})
+				end
+				local window = if type(limit.window) == "table" then limit.window else {}
+				table.insert(out, {
+					label = if type(limit.label) == "string" then limit.label else "?",
+					id = if type(window.id) == "string" then window.id else "",
+					used = fraction,
+					unit = unit,
+					amount = detail,
+					resets = tonumber(window.resetsAt),
+					duration = tonumber(window.durationMs),
+					status = if type(limit.status) == "string" then limit.status else "",
+				})
+			end
+		end
+	end
+	return out
+end
+
+-- The providers `omp usage --json` describes, ordered, or nil when the
+-- output isn't that report.
+local function parse(stdout: string): { Provider }?
+	local ok, data = pcall(tern.json.decode, stdout)
+	if not ok or type(data) ~= "table" or type(data.reports) ~= "table" then
+		return nil
+	end
+	local list: { Provider } = {}
+	for _, report in data.reports do
+		if type(report) == "table" and type(report.provider) == "string" then
+			local p = find(list, report.provider)
+			local meta = if type(report.metadata) == "table" then report.metadata else {}
+			local n = #p.accounts + 1
+			local name = if type(meta.email) == "string" then meta.email else t("card.account", { n = n })
+			local plan = meta.planType or meta.subscriptionPlan or meta.plan
+			local account: Account = {
+				name = name,
+				plan = plan_label(if type(plan) == "string" then plan else nil),
+				windows = windows_of(report),
+			}
+			table.insert(p.accounts, account)
+			for _, w in account.windows do
+				if p.top == nil or w.used > (p.top :: Window).used then
+					p.top = w
+				end
+			end
+			if meta.limitReached == true then
+				table.insert(p.flags, { text = t("flag.limit"), tone = "error" })
+			end
+		end
+	end
+	for _, c in (if type(data.disabledCredentials) == "table" then data.disabledCredentials else {}) do
+		if type(c) == "table" and type(c.provider) == "string" then
+			local cause = string.lower(tostring(c.cause or ""))
+			local expired = string.find(cause, "expired", 1, true) or string.find(cause, "refresh", 1, true)
+			local text = t(if expired then "flag.expired" else "flag.disabled")
+			if tonumber(c.disabledAtMs) then
+				text ..= " " .. t("flag.since", { date = os.date("%d/%m", (c.disabledAtMs :: number) // 1000) })
+			end
+			table.insert(find(list, c.provider).flags, { text = text, tone = "error" })
+		end
+	end
+	for _, c in (if type(data.accountsWithoutUsage) == "table" then data.accountsWithoutUsage else {}) do
+		if type(c) == "table" and type(c.provider) == "string" then
+			local text = if c.usageAuthRejected
+				then t("flag.nousage_code", { code = tostring(c.usageAuthRejected) })
+				else t("flag.nousage")
+			table.insert(find(list, c.provider).flags, { text = text, tone = "warn" })
+		end
+	end
+	local rank: { [string]: number } = {}
+	for i, id in ORDER do
+		rank[id] = i
+	end
+	table.sort(list, function(a: Provider, b: Provider)
+		local ra, rb = rank[a.id] or 100, rank[b.id] or 100
+		if ra ~= rb then
+			return ra < rb
+		end
+		return a.id < b.id
+	end)
+	return list
+end
+
+-- The windows of `p` the bar shows, in the card's order.
+local function shown_windows(p: Provider, hidden: { [string]: boolean }): { Window }
+	local out: { Window } = {}
+	if hidden[p.id] then
+		return out
+	end
+	for _, a in p.accounts do
+		for _, w in a.windows do
+			if not hidden[window_key(p, w)] then
+				table.insert(out, w)
+			end
+		end
+	end
+	return out
+end
+
+-- "Claude 21 % · 5 %": the share used of each window shown, nil with none.
+local function summary(p: Provider, windows: { Window }): string?
+	if #windows == 0 then
+		return nil
+	end
+	local parts: { string } = {}
+	for _, w in windows do
+		table.insert(parts, pct(w.used))
+	end
+	local text = t("segment.provider", { label = p.label, percent = table.concat(parts, " · ") })
+	if #p.flags > 0 then
+		text ..= " ⚠"
+	end
+	return text
+end
+
+-- Records the host half's answer for host `id`.
+local function receive(d: HostData, answer: any, err: any)
+	d.loading = false
+	if err or type(answer) ~= "table" then
+		-- No host half there, or it did not answer: show that, not stale data.
+		d.unavailable = true
+		d.providers = {}
+		d.fetched = nil
+		d.problem = nil
+		return
+	end
+	d.unavailable = false
+	d.retries = RETRIES
+	if answer.error then
+		d.problem = t("problem.missing", { why = tostring(answer.error) })
+	elseif answer.timed_out then
+		d.problem = t("problem.timeout")
+	elseif answer.status ~= 0 then
+		d.problem = t("problem.failed", { code = tonumber(answer.status) or -1 })
+	else
+		local list = if type(answer.stdout) == "string" then parse(answer.stdout) else nil
+		if list then
+			d.providers = list
+			d.fetched = os.time()
+			d.problem = nil
+		else
+			d.problem = t("problem.format")
+		end
+	end
+end
+
+-- Asks the current host for its usage; one request per host at a time.
+local poll: (cx: WindowCx) -> ()
+function poll(cx: WindowCx)
+	local host = cx.hosts:current()
+	current = { id = host.id, name = host.name, kind = host.kind }
+	local d = data_for(host.id)
+	if d.loading then
+		return
+	end
+	d.loading = true
+	local ok, awaitable = pcall(function()
+		return cx.hosts:send(host.id, { op = "usage" }, { timeout_ms = ASK_TIMEOUT_MS })
+	end)
+	if not ok then
+		receive(d, nil, awaitable)
+		tern.chrome.refresh()
+		return
+	end
+	awaitable:next(function(answer: any, err: any, _cx: WindowCx?)
+		receive(d, answer, err)
+		tern.chrome.refresh()
+		if d.unavailable and d.retries > 0 then
+			d.retries -= 1
+			tern.timer(RETRY_MS, function(cx2: WindowCx?)
+				-- Only while that host is still the one shown.
+				if cx2 and current and current.id == host.id then
+					poll(cx2)
+				end
+			end)
+		end
+	end)
+end
+
+local function schedule()
+	if tick then
+		return
+	end
+	tick = tern.timer(POLL_MS, function(cx: WindowCx?)
+		tick = nil
+		if cx then
+			poll(cx)
+		end
+		schedule()
+	end)
+end
+
+local function register()
+	tern.command({
+		id = "refresh",
+		title = t("command.refresh"),
+		icon = "gauge",
+		run = function(cx: WindowCx)
+			poll(cx)
+			cx:toast("info", "Quotas", t("toast.refreshing"))
+		end,
+	})
+end
+register()
+
+-- A plugin reload does not emit window_start: poll shortly after load, from a
+-- timer (it hands the callback a window context).
+tern.timer(200, function(cx: WindowCx?)
+	if cx then
+		poll(cx)
+	end
+end)
+schedule()
+
+tern.on("unload", function(_cx: WindowCx)
+	if tick then
+		tick:cancel()
+		tick = nil
+	end
+end)
+
+-- The card of host data `d`: one section per provider (heading with the plan
+-- and the eye, then per window its share used, its reset and its pace), then a
+-- footer with the freshness and the refresh button.
+local function card(d: HostData, host: HostRef, hidden: { [string]: boolean }): { WidgetCardRow }
+	local rows: { WidgetCardRow } = {}
+	if host.kind ~= "local" then
+		table.insert(rows, { heading = true, text = t("card.host", { host = host.name }) })
+	end
+	for _, p in d.providers do
+		local shown = not hidden[p.id]
+		local plan = if #p.accounts > 0 then p.accounts[1].plan else nil
+		local label = if p.top then plan else t("card.nodata")
+		if not shown then
+			label = if label then label .. " · " .. t("card.hidden") else t("card.hidden")
+		end
+		-- The eye is pressed while the provider shows in the bar.
+		table.insert(rows, {
+			heading = true,
+			id = EYE .. p.id,
+			text = p.label,
+			label = label,
+			actions = { { id = "toggle", label = "👁", selected = shown } },
+		})
+		local n = 0
+		local function add(kind: string, row: WidgetCardRow)
+			n += 1
+			row.id = p.id .. ":" .. kind .. n
+			table.insert(rows, row)
+		end
+		for _, a in p.accounts do
+			-- One account is the usual case: name it only among several.
+			if #p.accounts > 1 then
+				add("a", { text = a.name .. (if a.plan and a.plan ~= plan then " · " .. a.plan else ""), tone = "muted" })
+			end
+			if #a.windows == 0 then
+				add("r", { text = t("card.no_window"), tone = "muted" })
+			end
+			for _, w in a.windows do
+				local key = window_key(p, w)
+				-- The eye is pressed while the window shows in the bar.
+				add("w", {
+					label = window_name(w),
+					text = t("card.used", { percent = pct(w.used) }),
+					tone = tone_of(w.used),
+					meter = w.used,
+					actions = { { id = "toggle", label = "👁", selected = not hidden[key] } },
+				})
+				window_rows[p.id .. ":w" .. n] = key
+				local reset = reset_text(w.resets)
+				if w.amount then
+					reset = w.amount .. " · " .. reset
+				end
+				add("r", { text = reset, tone = "muted" })
+				local pace, tone = pace_of(w)
+				if pace then
+					add("p", { text = pace, tone = tone })
+				end
+			end
+		end
+		for _, f in p.flags do
+			add("f", { text = "⚠ " .. f.text, tone = f.tone })
+		end
+	end
+	if d.problem then
+		table.insert(rows, { heading = true, text = t("card.last_refresh") })
+		table.insert(rows, { label = t("card.error"), text = d.problem, tone = "error" })
+	end
+	local footer = t("card.next")
+	if d.fetched and not d.problem then
+		footer = t("card.updated", { time = os.date("%H:%M", d.fetched) }) .. " · " .. footer
+	end
+	table.insert(rows, {
+		heading = d.problem == nil,
+		id = "refresh",
+		text = footer,
+		actions = { { id = "refresh", label = t("card.refresh") } },
+	})
+	if #rows > MAX_ROWS then
+		-- Pace is the first detail to give up: a card keeps only 32 rows.
+		local kept: { WidgetCardRow } = {}
+		for _, row in rows do
+			if not (row.id and string.match(row.id, ":p%d+$")) then
+				table.insert(kept, row)
+			end
+		end
+		rows = kept
+	end
+	return rows
+end
+
+local function widget_spec(): WidgetSpec
+	return {
+		name = t("widget.name"),
+		description = t("widget.description"),
+		icon = "gauge",
+		render = function(_pane: StatusPaneInfo?): WidgetView?
+			local host = current
+			if host == nil then
+				return nil
+			end
+			local d = data_for(host.id)
+			local hidden = hidden_set()
+			window_rows = {}
+			if d.unavailable then
+				return {
+					text = t("widget.unavailable", { host = host.name }),
+					tone = "warn",
+					card = {
+						{ heading = true, text = t("card.unavailable", { host = host.name }) },
+						{ id = "refresh", text = t("card.unavailable_hint"), actions = { { id = "refresh", label = t("card.refresh") } } },
+					},
+				}
+			end
+			if #d.providers == 0 then
+				if d.problem then
+					return { text = t("segment.unknown"), tone = "warn", card = card(d, host, hidden) }
+				end
+				return nil
+			end
+			-- The bar's tone is the worst of the windows it shows.
+			local parts: { string } = {}
+			local tone: string? = nil
+			for _, p in d.providers do
+				local windows = shown_windows(p, hidden)
+				local text = summary(p, windows)
+				if text then
+					table.insert(parts, text)
+				end
+				for _, w in windows do
+					local wt = tone_of(w.used)
+					if wt == "error" or (wt == "warn" and tone == nil) then
+						tone = wt
+					end
+				end
+			end
+			local text = table.concat(parts, " · ")
+			if host.kind ~= "local" then
+				text = host.name .. ": " .. text
+			end
+			return { text = text, tone = tone, card = card(d, host, hidden) }
+		end,
+	}
+end
+
+tern.chrome.widget("quotas", widget_spec())
+
+tern.on("locale", function(_ev: LocaleEvent, cx: WindowCx)
+	register()
+	tern.chrome.widget("quotas", widget_spec())
+	-- Flags and error texts were formatted when the data arrived: fetch again.
+	poll(cx)
+	tern.chrome.refresh()
+end)
+
+-- Showing another session may mean another host: switch to its data, and
+-- fetch it when we have none or it is old.
+tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
+	local host = cx.hosts:current()
+	if current and current.id == host.id then
+		return
+	end
+	current = { id = host.id, name = host.name, kind = host.kind }
+	local d = data_for(host.id)
+	if d.fetched == nil or os.time() - d.fetched > STALE_SECS then
+		poll(cx)
+	end
+	tern.chrome.refresh()
+end)
+
+tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx): boolean?
+	if ev.row == "refresh" then
+		poll(cx)
+		return true
+	end
+	if string.sub(ev.row, 1, #EYE) == EYE then
+		toggle_hidden(string.sub(ev.row, #EYE + 1))
+		tern.chrome.refresh()
+		return true
+	end
+	local key = window_rows[ev.row]
+	if key then
+		toggle_hidden(key)
+		tern.chrome.refresh()
+		return true
+	end
+	return nil
+end)
