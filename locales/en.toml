@@ -5,6 +5,7 @@ refresh = "Quotas: refresh"
 refreshing = "Refreshing…"
 
 [segment]
+saved = "+{count}"
 unknown = "Quotas ?"
 provider = "{label} {percent}"
 
@@ -14,6 +15,9 @@ name = "omp quotas"
 description = "Claude, Copilot and Codex usage, from omp usage"
 
 [card]
+tab_all = "All"
+tab_more = "More"
+updated_ago = "Updated {ago}"
 unavailable = "Quotas unavailable on {host}"
 unavailable_hint = "Quotas are read on this machine. Install the quotas plugin there, then refresh."
 host = "Host: {host}"
@@ -42,7 +46,12 @@ dh = "{d} d {h} h"
 
 [pace]
 empty = "{pace}× pace · empty in ~{span}"
-lasts = "{pace}× pace · lasts past reset"
+
+[saved]
+one = "1 saved reset"
+other = "{count} saved resets"
+expires_one = "expires {date}"
+expires_other = "first expires {date}"
 
 [wname]
 "5h" = "5-hour window"

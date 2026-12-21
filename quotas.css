@@ -3,37 +3,87 @@
 	margin-left: auto;
 }
 
-/* The card: a bit wider than Tern's default so a window name and what is left share one line. */
+/* Stale numbers (no successful refresh for 15 min) fade in the bar. */
+#widgetbar .wg[data-widget='quotas/quotas'][data-tone='muted'] {
+	opacity: 0.55;
+}
+
+/* The card: a bit wider than Tern's default so a window name and its share share one line. */
 .wgc[data-widget='quotas/quotas'] {
 	width: 340px;
 }
 
-/* Each provider's color, on its heading (`eye:<id>`) and on its rows (`<id>:<kind><n>`). */
+/*
+ * Rows: a provider heading is `eye:<provider>`, its other rows `<provider>:<kind><n>` with kind
+ * w (window), r (reset), p (pace), s (saved resets), a (account) or f (warning). Kind rules skip
+ * headings, whose ids also hold a colon.
+ */
+
+/* Each provider's color; one omp reports that isn't listed here stays neutral. */
 .wgc[data-widget='quotas/quotas'] .wgc-plugin-row {
 	--q: var(--t3);
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='eye:anthropic'],
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='anthropic:'] {
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:anthropic'], [data-id^='anthropic:']) {
 	--q: #d97757;
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='eye:openai-codex'],
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='openai-codex:'] {
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:github-copilot'], [data-id^='github-copilot:']) {
+	--q: #2fb39a;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:openai-codex'], [data-id^='openai-codex:']) {
 	--q: #7c83f7;
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='eye:github-copilot'],
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='github-copilot:'] {
-	--q: #2fb39a;
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:openai'], [data-id^='openai:']) {
+	--q: #10a37f;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:google-gemini-cli'], [data-id^='google-gemini-cli:']) {
+	--q: #4285f4;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:google-antigravity'], [data-id^='google-antigravity:']) {
+	--q: #00a86b;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:cursor'], [data-id^='cursor:']) {
+	--q: #f54e00;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:xai'], [data-id^='xai:']) {
+	--q: #8b8b94;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:kimi-code'], [data-id^='kimi-code:']) {
+	--q: #1a88ff;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:minimax-code'], [data-id^='minimax-code:']) {
+	--q: #e8336f;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:alibaba-token-plan'], [data-id^='alibaba-token-plan:']) {
+	--q: #615ced;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:zai'], [data-id^='zai:'], [data-id='eye:zai-coding-plan'], [data-id^='zai-coding-plan:']) {
+	--q: #7a8090;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:opencode-go'], [data-id^='opencode-go:']) {
+	--q: #5b8dbf;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:muse-code'], [data-id^='muse-code:']) {
+	--q: #0082fb;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:devin'], [data-id^='devin:']) {
+	--q: #3b82f6;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:factory-droid'], [data-id^='factory-droid:']) {
+	--q: #ef6f2e;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id='eye:synthetic'], [data-id^='synthetic:']) {
+	--q: #7d87ff;
 }
 
 /* A rail in the provider's color down the left of its section. */
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='eye:'],
 .wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':'] {
 	border-left: 2px solid var(--q);
 	padding-left: 8px;
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='refresh'] {
-	border-left: none;
-	padding-left: 0;
+
+/* Tabs over the providers: a little air before the first section. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='tabs'] {
+	margin-bottom: 4px;
 }
 
 /* Heading: the provider's name in its color, its plan as a pill; no gap breaks the rail under it. */
@@ -54,58 +104,60 @@
 	font-size: 10.5px;
 	font-weight: 600;
 }
+
 /* An eye button reads dimmed while its provider or window is hidden from the bar. */
 .wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id^='eye:'] button:not([aria-pressed='true']),
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] button:not([aria-pressed='true']) {
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w']:not([data-id^='eye:']) button:not([aria-pressed='true']) {
 	opacity: 0.35;
 }
 
-/* Window: its name on the left, what is left on the right, a thin meter in the provider's color. */
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] > .wgc-k {
+/* Window: its name on the left, its share on the right, a thin meter in the provider's color. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w']:not([data-id^='eye:']) {
+	padding-bottom: 1px;
+	margin-bottom: 0;
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w']:not([data-id^='eye:']) > .wgc-k {
 	color: var(--t1);
 	font-weight: 500;
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] > .wgc-v {
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w']:not([data-id^='eye:']) > .wgc-v {
 	margin-left: auto;
 	text-align: right;
 	font-variant-numeric: tabular-nums;
 	font-weight: 500;
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] {
-	padding-bottom: 1px;
-	margin-bottom: 0;
-}
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w'] > .wgc-meter {
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w']:not([data-id^='eye:']) > .wgc-meter {
 	height: 3px;
 	margin-top: 2px;
 	margin-bottom: 0;
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w']:not([data-tone]) .wgc-fill {
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':w']:not([data-id^='eye:']):not([data-tone]) .wgc-fill {
 	background: var(--q);
 }
 
-/* Reset, pace and account details: indented, smaller, in tighter rows. */
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':r'],
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':p'],
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':a'] {
+/* Reset, pace, saved resets and account details: indented, smaller, in tighter rows. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id*=':r'], [data-id*=':p'], [data-id*=':s'], [data-id*=':a']):not([data-id^='eye:']) {
 	min-height: 0;
 	height: auto;
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':r'] > .wgc-v,
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':p'] > .wgc-v,
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':a'] > .wgc-v {
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row:is([data-id*=':r'], [data-id*=':p'], [data-id*=':s'], [data-id*=':a']):not([data-id^='eye:']) > .wgc-v {
 	padding-left: 12px;
 	font-size: 11px;
 	line-height: 17px;
 	min-height: 0;
 	height: auto;
 }
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':p'][data-tone='muted'] > .wgc-v {
-	color: var(--t3);
+/* Saved resets read in the provider's color. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id*=':s']:not([data-id^='eye:']) > .wgc-v {
+	color: var(--q);
+	font-weight: 500;
 }
 
-/* Footer: quiet freshness line and the refresh button. */
-.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='refresh'] > .wgc-plugin-v {
+/* Footer: quiet freshness line and the refresh button; it keeps its warning tone when the numbers are old. */
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='refresh']:not([data-tone]) > .wgc-plugin-v {
 	font-size: 11px;
 	color: var(--t3);
+}
+.wgc[data-widget='quotas/quotas'] .wgc-plugin-row[data-id='refresh'][data-tone] > .wgc-plugin-v {
+	font-size: 11px;
 }
