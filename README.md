@@ -19,7 +19,7 @@ See how much of your coding agent limits is left, without leaving the terminal. 
 - **Saved resets**: resets you have banked (Codex's saved resets, Claude's Fable reset), with the date the first one expires.
 - **Account problems**: expired or disabled accounts, reached limits, and numbers omp could not refresh.
 - **Your choice of windows**: hide a provider or a single window from the bar; the card keeps showing it.
-- **Remote hosts**: usage is read on the host of the session you are looking at, so an SSH-attached host shows its own accounts.
+- **Remote hosts**: the widget follows the host of the session you are looking at, so an SSH-attached host shows its own accounts, with what you chose to show on that host.
 - **English and French**, following Tern's language.
 
 ## Install
@@ -61,10 +61,10 @@ The widget fades when its numbers are more than 15 minutes old.
 
 ### The card
 
-Hover or click the widget to open the card.
+Hover or click the widget to open the card. The selected tab and what you hide are kept on the machine whose usage is shown: change them from a window attached to a remote host, and they change on that host too. A change made elsewhere shows at the next refresh.
 
-- The **tabs** show all providers or just one. Those that don't fit are under **More**. The choice is kept per machine.
-- The **eye** next to a provider or a window shows or hides it in the bar. The choice is kept per machine.
+- The **tabs** show all providers or just one. Those that don't fit are under **More**.
+- The **eye** next to a provider or a window shows or hides it in the bar.
 - **Refresh** reads the usage again. The plugin also does so every 5 minutes, and **Quotas: refresh** in the command palette does the same.
 
 ## Supported providers
@@ -89,6 +89,7 @@ The plugin is read-only. The only command it runs is `omp usage --json --redact`
 | --- | --- |
 | Nothing: the widget is missing | Check that it is in the bar (**Edit widgets…**), that `omp usage` prints something in a pane, and that not every window is hidden. |
 | `Quotas unavailable on <host>` | Install the plugin on that host, then refresh. |
+| A remote host shows this machine's hidden windows | Update the plugin on that host to 0.4.0 or later. |
 | `omp not found` | Install omp on that host. The plugin looks on the `PATH`, then in `~/.local/bin`, `~/.bun/bin`, `~/.local/share/tern/omp/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. |
 | `Account expired (token)` | Log in to that provider again in omp. |
 | `Not refreshed since …` | The provider stopped answering; omp keeps serving its last report. |
@@ -142,6 +143,7 @@ Tern watches a linked plugin and reloads it when a file changes. If the plugin i
 | --- | --- |
 | [`host.luau`](host.luau) | Runs `omp usage` on the session's host |
 | [`window.luau`](window.luau) | Reads the report, renders the bar widget and the card |
+| [`settings.luau`](settings.luau) | Stores what is hidden and the selected tab, for both halves |
 | [`quotas.css`](quotas.css) | Provider colors and card layout |
 | [`locales/`](locales) | Texts, one file per language |
 

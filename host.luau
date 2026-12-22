@@ -2,7 +2,12 @@
 -- quotas, host half: answers the window half's `{op = "usage"}` by running
 -- `omp usage --json --redact` on THIS machine (the host the panes run on) and
 -- replying with the raw output; the window half parses and formats it. One
--- code path serves the local machine and a remote one. Read-only.
+-- code path serves the local machine and a remote one. The answer carries this
+-- machine's display choices too, and `{op = "set", edit}` changes one, so that
+-- a window showing this machine from another one follows them. Read-only
+-- towards omp.
+
+local settings = require("./settings")
 
 local HOME = tern.getenv("HOME") or ""
 -- `omp` by name first, then where it usually lives: a daemon started by
@@ -25,6 +30,7 @@ local running = false
 
 local function answer_all(value: any)
 	running = false
+	value.settings = settings.read()
 	local pending = waiting
 	waiting = {}
 	for _, msg in pending do
@@ -84,6 +90,9 @@ end
 
 tern.on("message", function(ev: HostMessage, _cx: EffectCx): any
 	local request = ev.data
+	if type(request) == "table" and request.op == "set" then
+		return { settings = settings.save(request.edit) }
+	end
 	if type(request) ~= "table" or request.op ~= "usage" then
 		return { error = "unknown request" }
 	end

@@ -10,9 +10,12 @@
 -- meter, its reset time and its pace (usage against elapsed time, and whether
 -- the window runs out before it resets), disabled and expired accounts
 -- flagged, and an eye button per provider and per window that hides or shows it in
--- the bar (it stays in the card; the choice persists in `tern.kv` "hidden"). The
--- card's selected tab persists in `tern.kv` "tab".
+-- the bar (it stays in the card). These choices and the card's selected tab are
+-- those of the host shown (settings.luau): a remote host sends its own with its
+-- usage, and a change made here is saved there.
 -- Read-only: nothing is written to omp.
+
+local settings = require("./settings")
 
 local t = tern.i18n.t
 local POLL_MS = 5 * 60 * 1000
@@ -104,6 +107,8 @@ type HostData = {
 	loading: boolean,
 	retries: number, -- quick retries left after an unanswered request
 	retrying: boolean, -- a quick retry is due: still starting up, not unavailable
+	settings: settings.Settings?, -- its display choices; nil from a host half before 0.4.0
+	saving: number, -- changes to them it has not confirmed yet
 }
 type HostRef = { id: number, name: string, kind: string }
 
@@ -116,32 +121,6 @@ local EYE = "eye:"
 -- The hide key of each window row the card last showed, by row id; a window's
 -- eye button reports only its row.
 local window_rows: { [string]: string } = {}
-
--- What is hidden from the bar, as a set: provider ids, and window keys
--- (`window_key`); stored as a list in `tern.kv`.
-local function hidden_set(): { [string]: boolean }
-	local set: { [string]: boolean } = {}
-	local stored = tern.kv.get("hidden")
-	if type(stored) == "table" then
-		for _, id in stored do
-			if type(id) == "string" then
-				set[id] = true
-			end
-		end
-	end
-	return set
-end
-
-local function toggle_hidden(id: string)
-	local set = hidden_set()
-	set[id] = if set[id] then nil else true
-	local list: { string } = {}
-	for k in set do
-		table.insert(list, k)
-	end
-	table.sort(list)
-	tern.kv.set("hidden", if #list > 0 then list else nil)
-end
 
 -- A window's hide key, the same for every account of the provider and across
 -- refreshes: "anthropic/7d/Claude 7 Day (Fable)". Never a provider id (has "/").
@@ -160,10 +139,19 @@ local function data_for(id: number): HostData
 			loading = false,
 			retries = RETRIES,
 			retrying = false,
+			settings = nil,
+			saving = 0,
 		}
 		data[id] = d
 	end
 	return d
+end
+
+-- The display choices `host` shows with: its own. This machine's are read from
+-- the store, which its other windows and remote ones change too; they also
+-- serve a remote host whose host half does not send any.
+local function settings_of(host: HostRef, d: HostData): settings.Settings
+	return if host.kind ~= "local" and d.settings then d.settings else settings.read()
 end
 
 local function label_of(id: string): string
@@ -490,6 +478,10 @@ local function receive(d: HostData, answer: any, err: any)
 	d.unavailable = false
 	d.retrying = false
 	d.retries = RETRIES
+	-- While a change is on its way, this answer may predate it.
+	if d.saving == 0 then
+		d.settings = answer.settings
+	end
 	if answer.error then
 		d.problem = t("problem.missing", { why = tostring(answer.error) })
 	elseif answer.timed_out then
@@ -547,6 +539,47 @@ function poll(cx: WindowCx)
 	end)
 end
 
+-- Makes `edit` to the display choices of the host shown. A remote host's show
+-- at once and are saved there; if it can't, its real ones are fetched again.
+local function change(cx: WindowCx, edit: settings.Edit)
+	local host = current
+	if host == nil then
+		return
+	end
+	local d = data_for(host.id)
+	if host.kind == "local" or d.settings == nil then
+		settings.save(edit)
+		tern.chrome.refresh()
+		return
+	end
+	d.settings = settings.with(d.settings, edit)
+	d.saving += 1
+	tern.chrome.refresh()
+	local function settle(answer: any, cx2: WindowCx?)
+		d.saving -= 1
+		if type(answer) == "table" and answer.settings then
+			-- Only the last answer holds every change made meanwhile.
+			if d.saving == 0 then
+				d.settings = answer.settings
+				tern.chrome.refresh()
+			end
+		elseif cx2 then
+			cx2:toast("error", "Quotas", t("toast.not_saved", { host = host.name }))
+			poll(cx2)
+		end
+	end
+	local ok, awaitable = pcall(function()
+		return cx.hosts:send(host.id, { op = "set", edit = edit })
+	end)
+	if not ok then
+		settle(nil, cx)
+		return
+	end
+	awaitable:next(function(answer: any, _err: any, cx2: WindowCx?)
+		settle(answer, cx2)
+	end)
+end
+
 local function schedule()
 	if tick then
 		return
@@ -594,10 +627,10 @@ local function stale(d: HostData): boolean
 	return d.fetched ~= nil and os.time() - (d.fetched :: number) > STALE_WARN_SECS
 end
 
--- The tabs row over the card's providers, and the providers the current tab
+-- The tabs row over the card's providers, and the providers the `stored` tab
 -- shows. Tabs appear from two providers: "All", then one per provider while
 -- they fit, the last tab "More" gathering the rest.
-local function tabs_of(providers: { Provider }): (WidgetCardRow?, { Provider })
+local function tabs_of(providers: { Provider }, stored: string?): (WidgetCardRow?, { Provider })
 	if #providers < 2 then
 		return nil, providers
 	end
@@ -608,9 +641,8 @@ local function tabs_of(providers: { Provider }): (WidgetCardRow?, { Provider })
 	end
 	-- The card's tab: "all", a provider id, or "more" for the providers past the
 	-- tabs that fit. A stored tab these providers lack shows "all" but is kept:
-	-- another host or a later answer may have it.
-	local stored = tern.kv.get("tab")
-	local tab = if type(stored) == "string" and known[stored] then stored else "all"
+	-- a later answer may have it.
+	local tab = if stored and known[stored] then stored else "all"
 	local actions: { WidgetCardButton } = { { id = "all", label = t("card.tab_all"), selected = tab == "all" } }
 	local shown: { Provider } = {}
 	for i, p in providers do
@@ -631,12 +663,13 @@ end
 -- provider shown (heading with the plan and the eye, its saved resets, then
 -- per window its share used, its reset and its pace when it runs ahead), then
 -- a footer with the freshness and the refresh button, always kept.
-local function card(d: HostData, host: HostRef, hidden: { [string]: boolean }): { WidgetCardRow }
+local function card(d: HostData, host: HostRef, choices: settings.Settings): { WidgetCardRow }
+	local hidden = choices.hidden
 	local rows: { WidgetCardRow } = {}
 	if host.kind ~= "local" then
 		table.insert(rows, { heading = true, text = t("card.host", { host = host.name }) })
 	end
-	local tabs, providers = tabs_of(d.providers)
+	local tabs, providers = tabs_of(d.providers, choices.tab)
 	if tabs then
 		table.insert(rows, tabs)
 	end
@@ -762,7 +795,8 @@ local function widget_spec(): WidgetSpec
 				return nil
 			end
 			local d = data_for(host.id)
-			local hidden = hidden_set()
+			local choices = settings_of(host, d)
+			local hidden = choices.hidden
 			window_rows = {}
 			-- Until the first answer, and while quick retries run: the host
 			-- half may still be starting.
@@ -781,7 +815,7 @@ local function widget_spec(): WidgetSpec
 			end
 			if #d.providers == 0 then
 				if d.problem then
-					return { text = t("segment.unknown"), tone = "warn", card = card(d, host, hidden) }
+					return { text = t("segment.unknown"), tone = "warn", card = card(d, host, choices) }
 				end
 				return nil
 			end
@@ -810,7 +844,7 @@ local function widget_spec(): WidgetSpec
 			if host.kind ~= "local" then
 				text = host.name .. ": " .. text
 			end
-			return { text = text, tone = if stale(d) then "muted" else tone, card = card(d, host, hidden) }
+			return { text = text, tone = if stale(d) then "muted" else tone, card = card(d, host, choices) }
 		end,
 	}
 end
@@ -840,25 +874,30 @@ tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
 	tern.chrome.refresh()
 end)
 
+-- Hides `id` from the bar of the host shown, or shows it again.
+local function toggle_hidden(cx: WindowCx, id: string)
+	if current then
+		local hidden = settings_of(current, data_for(current.id)).hidden
+		change(cx, { id = id, hidden = not hidden[id] })
+	end
+end
+
 tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx): boolean?
 	if ev.row == "refresh" then
 		poll(cx)
 		return true
 	end
 	if ev.row == "tabs" then
-		tern.kv.set("tab", ev.act)
-		tern.chrome.refresh()
+		change(cx, { tab = ev.act })
 		return true
 	end
 	if string.sub(ev.row, 1, #EYE) == EYE then
-		toggle_hidden(string.sub(ev.row, #EYE + 1))
-		tern.chrome.refresh()
+		toggle_hidden(cx, string.sub(ev.row, #EYE + 1))
 		return true
 	end
 	local key = window_rows[ev.row]
 	if key then
-		toggle_hidden(key)
-		tern.chrome.refresh()
+		toggle_hidden(cx, key)
 		return true
 	end
 	return nil

@@ -3,6 +3,7 @@ refresh = "Quotas : actualiser"
 
 [toast]
 refreshing = "Actualisation en cours…"
+not_saved = "Choix non enregistré sur {host}"
 
 [segment]
 unknown = "Quotas ?"
