@@ -10,7 +10,8 @@
 -- meter, its reset time and its pace (usage against elapsed time, and whether
 -- the window runs out before it resets), disabled and expired accounts
 -- flagged, and an eye button per provider and per window that hides or shows it in
--- the bar (it stays in the card; the choice persists in `tern.kv` "hidden").
+-- the bar (it stays in the card; the choice persists in `tern.kv` "hidden"). The
+-- card's selected tab persists in `tern.kv` "tab".
 -- Read-only: nothing is written to omp.
 
 local t = tern.i18n.t
@@ -110,10 +111,6 @@ type HostRef = { id: number, name: string, kind: string }
 local data: { [number]: HostData } = {}
 local current: HostRef? = nil
 local tick: TimerHandle? = nil
--- The card's tab: "all", a provider id, or "more" for the providers past the
--- tabs that fit.
-local tab = "all"
-
 -- Card rows of eye buttons are `EYE .. <provider id>`.
 local EYE = "eye:"
 -- The hide key of each window row the card last showed, by row id; a window's
@@ -609,9 +606,11 @@ local function tabs_of(providers: { Provider }): (WidgetCardRow?, { Provider })
 	for i = 1, direct do
 		known[providers[i].id] = true
 	end
-	if not known[tab] then
-		tab = "all"
-	end
+	-- The card's tab: "all", a provider id, or "more" for the providers past the
+	-- tabs that fit. A stored tab these providers lack shows "all" but is kept:
+	-- another host or a later answer may have it.
+	local stored = tern.kv.get("tab")
+	local tab = if type(stored) == "string" and known[stored] then stored else "all"
 	local actions: { WidgetCardButton } = { { id = "all", label = t("card.tab_all"), selected = tab == "all" } }
 	local shown: { Provider } = {}
 	for i, p in providers do
@@ -847,7 +846,7 @@ tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx): boolean?
 		return true
 	end
 	if ev.row == "tabs" then
-		tab = ev.act
+		tern.kv.set("tab", ev.act)
 		tern.chrome.refresh()
 		return true
 	end

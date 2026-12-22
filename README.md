@@ -63,7 +63,7 @@ The widget fades when its numbers are more than 15 minutes old.
 
 Hover or click the widget to open the card.
 
-- The **tabs** show all providers or just one. Those that don't fit are under **More**.
+- The **tabs** show all providers or just one. Those that don't fit are under **More**. The choice is kept per machine.
 - The **eye** next to a provider or a window shows or hides it in the bar. The choice is kept per machine.
 - **Refresh** reads the usage again. The plugin also does so every 5 minutes, and **Quotas: refresh** in the command palette does the same.
 
