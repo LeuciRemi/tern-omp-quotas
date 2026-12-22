@@ -102,6 +102,7 @@ type HostData = {
 	unavailable: boolean,
 	loading: boolean,
 	retries: number, -- quick retries left after an unanswered request
+	retrying: boolean, -- a quick retry is due: still starting up, not unavailable
 }
 type HostRef = { id: number, name: string, kind: string }
 
@@ -154,7 +155,15 @@ end
 local function data_for(id: number): HostData
 	local d = data[id]
 	if d == nil then
-		d = { providers = {}, fetched = nil, problem = nil, unavailable = false, loading = false, retries = RETRIES }
+		d = {
+			providers = {},
+			fetched = nil,
+			problem = nil,
+			unavailable = false,
+			loading = false,
+			retries = RETRIES,
+			retrying = false,
+		}
 		data[id] = d
 	end
 	return d
@@ -475,12 +484,14 @@ local function receive(d: HostData, answer: any, err: any)
 	if err or type(answer) ~= "table" then
 		-- No host half there, or it did not answer: show that, not stale data.
 		d.unavailable = true
+		d.retrying = d.retries > 0
 		d.providers = {}
 		d.fetched = nil
 		d.problem = nil
 		return
 	end
 	d.unavailable = false
+	d.retrying = false
 	d.retries = RETRIES
 	if answer.error then
 		d.problem = t("problem.missing", { why = tostring(answer.error) })
@@ -514,18 +525,10 @@ function poll(cx: WindowCx)
 		return
 	end
 	d.loading = true
-	local ok, awaitable = pcall(function()
-		return cx.hosts:send(host.id, { op = "usage" }, { timeout_ms = ASK_TIMEOUT_MS })
-	end)
-	if not ok then
-		receive(d, nil, awaitable)
-		tern.chrome.refresh()
-		return
-	end
-	awaitable:next(function(answer: any, err: any, _cx: WindowCx?)
+	local function settle(answer: any, err: any)
 		receive(d, answer, err)
 		tern.chrome.refresh()
-		if d.unavailable and d.retries > 0 then
+		if d.retrying then
 			d.retries -= 1
 			tern.timer(RETRY_MS, function(cx2: WindowCx?)
 				-- Only while that host is still the one shown.
@@ -534,6 +537,16 @@ function poll(cx: WindowCx)
 				end
 			end)
 		end
+	end
+	local ok, awaitable = pcall(function()
+		return cx.hosts:send(host.id, { op = "usage" }, { timeout_ms = ASK_TIMEOUT_MS })
+	end)
+	if not ok then
+		settle(nil, awaitable)
+		return
+	end
+	awaitable:next(function(answer: any, err: any, _cx: WindowCx?)
+		settle(answer, err)
 	end)
 end
 
@@ -752,6 +765,11 @@ local function widget_spec(): WidgetSpec
 			local d = data_for(host.id)
 			local hidden = hidden_set()
 			window_rows = {}
+			-- Until the first answer, and while quick retries run: the host
+			-- half may still be starting.
+			if d.retrying or (d.loading and d.fetched == nil and d.problem == nil and not d.unavailable) then
+				return { text = t("widget.loading"), tone = "muted" }
+			end
 			if d.unavailable then
 				return {
 					text = t("widget.unavailable", { host = host.name }),

@@ -9,6 +9,7 @@ unknown = "Quotas ?"
 provider = "{label} {percent}"
 
 [widget]
+loading = "Quotas : chargement…"
 unavailable = "Quotas indisponibles sur {host}"
 name = "Quotas omp"
 description = "Usage de Claude, Copilot et Codex, d'après omp usage"
