@@ -504,6 +504,9 @@ local function receive(d: HostData, answer: any, err: any)
 	end
 end
 
+-- Prepares the widget again after what it shows changed.
+local update: () -> ()
+
 -- Asks the current host for its usage; one request per host at a time.
 local poll: (cx: WindowCx) -> ()
 function poll(cx: WindowCx)
@@ -514,9 +517,10 @@ function poll(cx: WindowCx)
 		return
 	end
 	d.loading = true
+	update()
 	local function settle(answer: any, err: any)
 		receive(d, answer, err)
-		tern.chrome.refresh()
+		update()
 		if d.retrying then
 			d.retries -= 1
 			tern.timer(RETRY_MS, function(cx2: WindowCx?)
@@ -549,19 +553,19 @@ local function change(cx: WindowCx, edit: settings.Edit)
 	local d = data_for(host.id)
 	if host.kind == "local" or d.settings == nil then
 		settings.save(edit)
-		tern.chrome.refresh()
+		update()
 		return
 	end
 	d.settings = settings.with(d.settings, edit)
 	d.saving += 1
-	tern.chrome.refresh()
+	update()
 	local function settle(answer: any, cx2: WindowCx?)
 		d.saving -= 1
 		if type(answer) == "table" and answer.settings then
 			-- Only the last answer holds every change made meanwhile.
 			if d.saving == 0 then
 				d.settings = answer.settings
-				tern.chrome.refresh()
+				update()
 			end
 		elseif cx2 then
 			cx2:toast("error", "Quotas", t("toast.not_saved", { host = host.name }))
@@ -784,67 +788,81 @@ local function card(d: HostData, host: HostRef, choices: settings.Settings): { W
 	return rows
 end
 
+-- The widget as the bar shows it, card included; nil before the first poll.
+local function build(): WidgetView?
+	local host = current
+	if host == nil then
+		return nil
+	end
+	local d = data_for(host.id)
+	local choices = settings_of(host, d)
+	local hidden = choices.hidden
+	window_rows = {}
+	-- Until the first answer, and while quick retries run: the host
+	-- half may still be starting.
+	if d.retrying or (d.loading and d.fetched == nil and d.problem == nil and not d.unavailable) then
+		return { text = t("widget.loading"), tone = "muted" }
+	end
+	if d.unavailable then
+		return {
+			text = t("widget.unavailable", { host = host.name }),
+			tone = "warn",
+			card = {
+				{ heading = true, text = t("card.unavailable", { host = host.name }) },
+				{ id = "refresh", text = t("card.unavailable_hint"), actions = { { id = "refresh", label = t("card.refresh") } } },
+			},
+		}
+	end
+	if #d.providers == 0 then
+		if d.problem then
+			return { text = t("segment.unknown"), tone = "warn", card = card(d, host, choices) }
+		end
+		return nil
+	end
+	-- The bar's tone is the worst of the windows it shows; a window
+	-- running ahead of its pace warns before it reaches 75 %. Stale
+	-- numbers grey it whatever they say.
+	local parts: { string } = {}
+	local tone: string? = nil
+	for _, p in d.providers do
+		local windows = shown_windows(p, hidden)
+		local text = summary(p, windows, hidden)
+		if text then
+			table.insert(parts, text)
+		end
+		for _, w in windows do
+			local wt = tone_of(w.used)
+			if wt == nil and pace_of(w) then
+				wt = "warn"
+			end
+			if wt == "error" or (wt == "warn" and tone == nil) then
+				tone = wt
+			end
+		end
+	end
+	local text = table.concat(parts, " · ")
+	if host.kind ~= "local" then
+		text = host.name .. ": " .. text
+	end
+	return { text = text, tone = if stale(d) then "muted" else tone, card = card(d, host, choices) }
+end
+
+-- Tern gives `render` 4 ms, which building the card nears on a slow machine:
+-- it is built here, in the 50 ms of an ordinary callback, and `render` hands
+-- it over.
+local view: WidgetView? = nil
+function update()
+	view = build()
+	tern.chrome.refresh()
+end
+
 local function widget_spec(): WidgetSpec
 	return {
 		name = t("widget.name"),
 		description = t("widget.description"),
 		icon = "gauge",
 		render = function(_pane: StatusPaneInfo?): WidgetView?
-			local host = current
-			if host == nil then
-				return nil
-			end
-			local d = data_for(host.id)
-			local choices = settings_of(host, d)
-			local hidden = choices.hidden
-			window_rows = {}
-			-- Until the first answer, and while quick retries run: the host
-			-- half may still be starting.
-			if d.retrying or (d.loading and d.fetched == nil and d.problem == nil and not d.unavailable) then
-				return { text = t("widget.loading"), tone = "muted" }
-			end
-			if d.unavailable then
-				return {
-					text = t("widget.unavailable", { host = host.name }),
-					tone = "warn",
-					card = {
-						{ heading = true, text = t("card.unavailable", { host = host.name }) },
-						{ id = "refresh", text = t("card.unavailable_hint"), actions = { { id = "refresh", label = t("card.refresh") } } },
-					},
-				}
-			end
-			if #d.providers == 0 then
-				if d.problem then
-					return { text = t("segment.unknown"), tone = "warn", card = card(d, host, choices) }
-				end
-				return nil
-			end
-			-- The bar's tone is the worst of the windows it shows; a window
-			-- running ahead of its pace warns before it reaches 75 %. Stale
-			-- numbers grey it whatever they say.
-			local parts: { string } = {}
-			local tone: string? = nil
-			for _, p in d.providers do
-				local windows = shown_windows(p, hidden)
-				local text = summary(p, windows, hidden)
-				if text then
-					table.insert(parts, text)
-				end
-				for _, w in windows do
-					local wt = tone_of(w.used)
-					if wt == nil and pace_of(w) then
-						wt = "warn"
-					end
-					if wt == "error" or (wt == "warn" and tone == nil) then
-						tone = wt
-					end
-				end
-			end
-			local text = table.concat(parts, " · ")
-			if host.kind ~= "local" then
-				text = host.name .. ": " .. text
-			end
-			return { text = text, tone = if stale(d) then "muted" else tone, card = card(d, host, choices) }
+			return view
 		end,
 	}
 end
@@ -856,7 +874,7 @@ tern.on("locale", function(_ev: LocaleEvent, cx: WindowCx)
 	tern.chrome.widget("quotas", widget_spec())
 	-- Flags and error texts were formatted when the data arrived: fetch again.
 	poll(cx)
-	tern.chrome.refresh()
+	update()
 end)
 
 -- Showing another session may mean another host: switch to its data, and
@@ -864,6 +882,8 @@ end)
 tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
 	local host = cx.hosts:current()
 	if current and current.id == host.id then
+		-- Its countdowns move on, and another window may have changed its choices.
+		update()
 		return
 	end
 	current = { id = host.id, name = host.name, kind = host.kind }
@@ -871,7 +891,7 @@ tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
 	if d.fetched == nil or os.time() - d.fetched > STALE_SECS then
 		poll(cx)
 	end
-	tern.chrome.refresh()
+	update()
 end)
 
 -- Hides `id` from the bar of the host shown, or shows it again.

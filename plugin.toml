@@ -1,7 +1,7 @@
 schema = 1
 id = "quotas"
 name = "Quotas"
-version = "0.4.0"
+version = "0.4.1"
 description = "Coding agent usage limits from `omp usage` (Claude, Codex, Copilot…): a bar widget with a per-provider hover card."
 icon = "gauge"
 host = "host.luau"
